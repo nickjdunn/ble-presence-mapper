@@ -8,26 +8,23 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
-        /* Hide ugly map branding controls for a cleaner mobile app UI look */
         .leaflet-control-attribution { display: none !important; }
-        
-        /* Ensure touch gestures on the map canvas don't accidentally pull-to-refresh or scroll the body */
         .map-container .leaflet-container { touch-action: none; }
-        
-        /* Custom scrollbar handling for the terminal log box */
         #debugLog::-webkit-scrollbar { width: 4px; }
         #debugLog::-webkit-scrollbar-track { background: #000; }
         #debugLog::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 2px; }
+        input[type="range"] { -webkit-appearance: none; appearance: none; height: 12px; border-radius: 6px; background: #374151; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%; background: #10b981; border: 2px solid #064e3b; }
     </style>
 </head>
 <body class="bg-gray-900 text-white font-sans antialiased selection-none min-h-screen flex flex-col justify-start">
 
     <header class="sticky top-0 z-[2000] bg-gray-900/95 backdrop-blur-md border-b border-gray-800 p-3 flex justify-between items-center gap-3">
         <div class="flex bg-gray-800 p-1 rounded-lg border border-gray-700 w-7/12">
-            <button id="tabMapBtn" class="w-1/2 text-xs font-bold py-2 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all">
+            <button id="tabMapBtn" type="button" class="w-1/2 text-xs font-bold py-3 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all">
                 Mapper
             </button>
-            <button id="tabDiagBtn" class="w-1/2 text-xs font-bold py-2 px-2 rounded-md text-gray-400 hover:text-white transition-all">
+            <button id="tabDiagBtn" type="button" class="w-1/2 text-xs font-bold py-3 px-2 rounded-md text-gray-400 hover:text-white transition-all">
                 Diag
             </button>
         </div>
@@ -39,30 +36,76 @@
     <main class="flex-grow p-3 space-y-3 overflow-y-auto max-w-md mx-auto w-full">
 
         <div id="mapperView" class="space-y-3 block">
-            
-            <div class="relative w-full h-[55vh] min-h-[320px] rounded-2xl overflow-hidden border border-gray-700 bg-gray-800 shadow-xl map-container">
+
+            <!-- Outdoor: Leaflet map -->
+            <div id="outdoorMapSection" class="relative w-full h-[55vh] min-h-[320px] rounded-2xl overflow-hidden border border-gray-700 bg-gray-800 shadow-xl map-container">
                 <div id="map" class="w-full h-full"></div>
-                
                 <div id="calibrationOverlay" class="absolute top-3 right-3 z-[1000] bg-rose-600 text-white text-[9px] font-black px-2.5 py-1 rounded-md shadow-md animate-pulse hidden">
                     REC STREAMING
                 </div>
             </div>
 
-            <div class="w-full h-28 bg-black/90 border border-gray-800 rounded-xl p-2.5 font-mono text-[10px] overflow-y-auto text-emerald-400 space-y-1 shadow-inner" id="debugLog">
-                <div class="text-gray-500">[SYSTEM] Core presence tracking diagnostic bus online...</div>
+            <!-- Outdoor: geographic log -->
+            <div id="outdoorLogSection" class="w-full h-28 bg-black/90 border border-gray-800 rounded-xl p-2.5 font-mono text-[10px] overflow-y-auto text-emerald-400 space-y-1 shadow-inner">
+                <div id="debugLog" class="space-y-1">
+                    <div class="text-gray-500">[SYSTEM] Core presence tracking diagnostic bus online...</div>
+                </div>
             </div>
+
+            <!-- Indoor: Proxy Scan Manager -->
+            <div id="indoorProxySection" class="hidden space-y-3">
+                <div class="bg-gray-800 border border-violet-700/50 rounded-2xl p-4 shadow-xl space-y-3">
+                    <div class="flex justify-between items-center">
+                        <h2 class="text-xs font-black uppercase tracking-wider text-violet-400">Proxy Scan Manager</h2>
+                        <span id="liveProxyCount" class="text-[10px] font-mono text-gray-400">0 proxies</span>
+                    </div>
+                    <div id="liveProxyGrid" class="grid grid-cols-2 gap-2 max-h-36 overflow-y-auto"></div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button id="newTakeBtn" type="button" class="bg-violet-600 hover:bg-violet-500 active:scale-95 text-white font-bold py-3.5 px-3 rounded-xl text-xs uppercase tracking-wide">
+                            New Take
+                        </button>
+                        <button id="captureIndoorBtn" type="button" disabled class="bg-amber-500 hover:bg-amber-400 disabled:opacity-30 disabled:pointer-events-none active:scale-95 text-gray-900 font-black py-3.5 px-3 rounded-xl text-xs uppercase tracking-wide">
+                            Capture Snapshot
+                        </button>
+                    </div>
+                    <div id="activeSessionBadge" class="text-[10px] font-mono text-violet-300 hidden"></div>
+                </div>
+
+                <!-- Saved takes + merge -->
+                <div class="bg-gray-800 border border-gray-700 rounded-2xl p-4 shadow-xl space-y-3">
+                    <h2 class="text-xs font-black uppercase tracking-wider text-gray-300">Saved Takes</h2>
+                    <div id="savedTakesList" class="space-y-2 max-h-48 overflow-y-auto">
+                        <p class="text-[10px] text-gray-500 font-mono">Select a room and create takes to begin.</p>
+                    </div>
+                    <button id="mergeTakesBtn" type="button" disabled class="w-full bg-orange-600 hover:bg-orange-500 disabled:opacity-30 disabled:pointer-events-none active:scale-95 text-white font-black py-4 px-4 rounded-xl text-sm uppercase tracking-wide shadow-lg border border-orange-500/50">
+                        Compute &amp; Merge Selected Takes
+                    </button>
+                </div>
+
+                <!-- Merge anomaly panel -->
+                <div id="anomalyPanel" class="hidden bg-rose-950/80 border border-rose-700 rounded-2xl p-4 space-y-3">
+                    <div id="anomalyNotifications" class="text-xs font-bold text-rose-300 space-y-1"></div>
+                    <div id="anomalyList" class="space-y-2 max-h-40 overflow-y-auto"></div>
+                    <button id="finalizeMergeBtn" type="button" class="w-full bg-emerald-600 hover:bg-emerald-500 font-black py-3.5 rounded-xl text-xs uppercase">
+                        Finalize Merge (Apply Overrides)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Indoor: inline telemetry log -->
+            <div id="indoorTelemetryLog" class="hidden w-full h-24 bg-black/90 border border-violet-900/50 rounded-xl p-2.5 font-mono text-[10px] overflow-y-auto text-violet-300 space-y-1 shadow-inner"></div>
 
             <div class="bg-gray-800 border border-gray-700 rounded-2xl p-4 shadow-xl space-y-3">
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-[9px] font-bold uppercase tracking-wider text-gray-400 mb-1">Target Zone</label>
-                        <select id="roomSelect" class="w-full bg-gray-700 border border-gray-600 rounded-lg p-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
+                        <select id="roomSelect" class="w-full bg-gray-700 border border-gray-600 rounded-lg p-3 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
                             <option value="perimeter_fence">Property Perimeter</option>
                         </select>
                     </div>
                     <div>
                         <label class="block text-[9px] font-bold uppercase tracking-wider text-gray-400 mb-1">Capture Mode</label>
-                        <select id="modeSelect" class="w-full bg-gray-700 border border-gray-600 rounded-lg p-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
+                        <select id="modeSelect" class="w-full bg-gray-700 border border-gray-600 rounded-lg p-3 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
                             <option value="perimeter">1. Outdoor GPS Trace</option>
                             <option value="sweep">2. Indoor Room Sweep</option>
                         </select>
@@ -70,10 +113,10 @@
                 </div>
 
                 <div class="grid grid-cols-2 gap-3 pt-1">
-                    <button id="actionBtn" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-gray-900 font-black py-3.5 px-4 rounded-xl text-xs transition-all shadow-md tracking-wide uppercase">
+                    <button id="actionBtn" type="button" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-gray-900 font-black py-4 px-4 rounded-xl text-xs transition-all shadow-md tracking-wide uppercase">
                         Start Mapping
                     </button>
-                    <button id="lockCornerBtn" class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition-all shadow-md tracking-wide uppercase disabled:opacity-20 disabled:pointer-events-none">
+                    <button id="lockCornerBtn" type="button" disabled class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-4 px-4 rounded-xl text-xs transition-all shadow-md tracking-wide uppercase disabled:opacity-20 disabled:pointer-events-none">
                         Lock Corner
                     </button>
                 </div>
@@ -81,7 +124,7 @@
         </div>
 
         <div id="diagnosticsView" class="space-y-3 hidden">
-            
+
             <div class="grid grid-cols-3 gap-2">
                 <div class="bg-gray-800 border border-gray-700 p-3 rounded-xl text-center shadow-md">
                     <div class="text-[9px] font-bold uppercase tracking-wider text-gray-400">Accuracy</div>
@@ -97,15 +140,42 @@
                 </div>
             </div>
 
-            <div class="relative w-full h-[48vh] min-h-[280px] rounded-2xl overflow-hidden border border-gray-700 bg-gray-800 shadow-xl map-container">
+            <!-- Live Testing Sandbox -->
+            <div class="bg-gray-950 border-2 border-cyan-500/40 rounded-2xl p-4 shadow-xl space-y-4">
+                <div class="flex justify-between items-center">
+                    <h2 class="text-xs font-black uppercase tracking-wider text-cyan-400">Telemetry Sandbox</h2>
+                    <span id="sandboxDeviceLabel" class="text-[10px] font-mono text-gray-400 truncate max-w-[50%]">No device</span>
+                </div>
+
+                <div>
+                    <label class="block text-[9px] font-bold uppercase text-gray-400 mb-2">
+                        Matching Tolerance: <span id="toleranceLabel" class="text-cyan-400">1.00</span>
+                    </label>
+                    <input id="toleranceSlider" type="range" min="0.3" max="3.0" step="0.05" value="1.0" class="w-full" />
+                </div>
+
+                <div id="roomConfidenceMeters" class="space-y-3">
+                    <p class="text-[10px] text-gray-500 font-mono">Loading room profiles...</p>
+                </div>
+
+                <button id="runPredictBtn" type="button" class="w-full bg-cyan-600 hover:bg-cyan-500 active:scale-95 text-gray-900 font-black py-4 rounded-xl text-sm uppercase tracking-wide">
+                    Run Live Match Test
+                </button>
+            </div>
+
+            <!-- Intrusion alerts -->
+            <div id="intrusionPanel" class="hidden bg-rose-950 border-2 border-rose-500 rounded-2xl p-4 space-y-3">
+                <h3 class="text-sm font-black text-rose-400 uppercase">Unknown Proxy Intrusion</h3>
+                <div id="intrusionList" class="space-y-3"></div>
+            </div>
+
+            <div class="relative w-full h-[40vh] min-h-[220px] rounded-2xl overflow-hidden border border-gray-700 bg-gray-800 shadow-xl map-container">
                 <div id="diagMap" class="w-full h-full"></div>
-                
                 <div class="absolute inset-0 pointer-events-none flex items-center justify-center z-[1000]">
                     <div class="w-10 h-10 border border-cyan-400/20 rounded-full flex items-center justify-center">
                         <div class="w-2 h-2 bg-cyan-400 rounded-full shadow-[0_0_8px_#22d3ee]"></div>
                     </div>
                 </div>
-                
                 <div class="absolute bottom-3 left-3 right-3 z-[1000] bg-gray-950/90 border border-gray-800 rounded-xl p-2.5 font-mono text-[10px] text-gray-400 flex justify-between items-center shadow-lg backdrop-blur-sm">
                     <div>Lat: <span id="diagLat" class="text-white font-bold">0.000000</span></div>
                     <div>Lon: <span id="diagLon" class="text-white font-bold">0.000000</span></div>
@@ -117,6 +187,13 @@
                 <div>Navigator Engine: <span class="text-emerald-400 font-bold">Secure HTTPS Hook</span></div>
                 <div>Update Strategy: <span class="text-cyan-400">Raw Satellite GNSS (High Accuracy)</span></div>
                 <div>Local IP Mapping Address: <span id="localEngineIp" class="text-white">Connecting...</span></div>
+                <div class="pt-1 border-t border-gray-700 mt-1">
+                    Beacon UUID: <input id="beaconUuid" type="text" value="fda50693-a4e2-4fb1-afcf-c6c0cc203b10" class="w-full mt-1 bg-gray-900 border border-gray-600 rounded p-2 text-white text-[10px]" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>Major: <input id="beaconMajor" type="number" value="1" min="0" max="65535" class="w-full mt-1 bg-gray-900 border border-gray-600 rounded p-2 text-white" /></div>
+                    <div>Minor: <input id="beaconMinor" type="number" value="100" min="0" max="65535" class="w-full mt-1 bg-gray-900 border border-gray-600 rounded p-2 text-white" /></div>
+                </div>
             </div>
         </div>
 
@@ -124,6 +201,8 @@
 
     <script>
         const serverIP = window.location.hostname;
+        const apiBase = `${window.location.protocol}//${window.location.protocol === 'https:' ? window.location.host : serverIP + ':8000'}`;
+
         document.getElementById('localEngineIp').innerText = `${serverIP}:8000`;
 
         let activeMapping = false;
@@ -132,9 +211,41 @@
         let recordedPoints = [];
         let lockedCorners = [];
 
-        // Tab Navigation Toggle Event Listeners
+        let currentMode = 'perimeter';
+        let activeIndoorSession = null;
+        let mergePreview = null;
+        let outlierOverrides = {};
+        let ignoredProxies = new Set();
+        let penalizedProxies = new Set();
+        let toleranceCoeff = 1.0;
+        let liveProxyPollTimer = null;
+
+        const debugLog = document.getElementById('debugLog');
+        const indoorLog = document.getElementById('indoorTelemetryLog');
+
         document.getElementById('tabMapBtn').addEventListener('click', () => switchTab('map'));
         document.getElementById('tabDiagBtn').addEventListener('click', () => switchTab('diag'));
+        document.getElementById('modeSelect').addEventListener('change', onCaptureModeChange);
+        document.getElementById('roomSelect').addEventListener('change', () => {
+            if (currentMode === 'sweep') loadSavedTakes();
+        });
+        document.getElementById('toleranceSlider').addEventListener('input', (e) => {
+            toleranceCoeff = parseFloat(e.target.value);
+            document.getElementById('toleranceLabel').innerText = toleranceCoeff.toFixed(2);
+        });
+        document.getElementById('newTakeBtn').addEventListener('click', createNewTake);
+        document.getElementById('captureIndoorBtn').addEventListener('click', captureIndoorSnapshot);
+        document.getElementById('mergeTakesBtn').addEventListener('click', () => runMerge(false));
+        document.getElementById('finalizeMergeBtn').addEventListener('click', () => runMerge(true));
+        document.getElementById('runPredictBtn').addEventListener('click', runLivePredictTest);
+
+        function invalidateVisibleMaps() {
+            setTimeout(() => {
+                if (currentMode === 'perimeter' && map) map.invalidateSize();
+                const diagVisible = document.getElementById('diagnosticsView').style.display !== 'none';
+                if (diagVisible && diagMap) diagMap.invalidateSize();
+            }, 80);
+        }
 
         function switchTab(target) {
             const mapBtn = document.getElementById('tabMapBtn');
@@ -143,53 +254,79 @@
             const diagnosticsView = document.getElementById('diagnosticsView');
 
             if (target === 'map') {
-                mapBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all";
-                diagBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md text-gray-400 hover:text-white transition-all";
+                mapBtn.className = "w-1/2 text-xs font-bold py-3 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all";
+                diagBtn.className = "w-1/2 text-xs font-bold py-3 px-2 rounded-md text-gray-400 hover:text-white transition-all";
                 mapView.style.display = 'block';
                 diagnosticsView.style.display = 'none';
-                
-                // Recalculate container bounding dimensions now that the div is visible
-                setTimeout(() => { if (map) map.invalidateSize(); }, 50);
             } else {
-                diagBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all";
-                mapBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md text-gray-400 hover:text-white transition-all";
+                diagBtn.className = "w-1/2 text-xs font-bold py-3 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all";
+                mapBtn.className = "w-1/2 text-xs font-bold py-3 px-2 rounded-md text-gray-400 hover:text-white transition-all";
                 diagnosticsView.style.display = 'block';
                 mapView.style.display = 'none';
-                
-                // Recalculate the hidden micro-map size indices so it renders fully
-                setTimeout(() => { if (diagMap) diagMap.invalidateSize(); }, 50);
+                refreshRoomConfidenceMeters();
+            }
+            invalidateVisibleMaps();
+        }
+
+        function onCaptureModeChange() {
+            currentMode = document.getElementById('modeSelect').value;
+            const outdoorMap = document.getElementById('outdoorMapSection');
+            const outdoorLog = document.getElementById('outdoorLogSection');
+            const indoorProxy = document.getElementById('indoorProxySection');
+            const indoorLogEl = document.getElementById('indoorTelemetryLog');
+            const lockBtn = document.getElementById('lockCornerBtn');
+            const actionBtn = document.getElementById('actionBtn');
+
+            if (currentMode === 'perimeter') {
+                outdoorMap.classList.remove('hidden');
+                outdoorLog.classList.remove('hidden');
+                indoorProxy.classList.add('hidden');
+                indoorLogEl.classList.add('hidden');
+                lockBtn.classList.remove('hidden');
+                actionBtn.classList.remove('hidden');
+                stopLiveProxyPoll();
+            } else {
+                outdoorMap.classList.add('hidden');
+                outdoorLog.classList.add('hidden');
+                indoorProxy.classList.remove('hidden');
+                indoorLogEl.classList.remove('hidden');
+                lockBtn.classList.add('hidden');
+                actionBtn.classList.add('hidden');
+                startLiveProxyPoll();
+                loadSavedTakes();
+            }
+            invalidateVisibleMaps();
+            logConsole(`Capture mode → ${currentMode === 'perimeter' ? 'Outdoor GPS Trace' : 'Indoor Room Sweep'}`, false, currentMode === 'sweep');
+        }
+
+        function logConsole(msg, isError = false, indoor = false) {
+            const entry = document.createElement('div');
+            entry.className = isError ? 'text-rose-400 font-bold' : (indoor ? 'text-violet-300' : 'text-emerald-400');
+            entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            if (indoor) {
+                indoorLog.appendChild(entry);
+                indoorLog.scrollTop = indoorLog.scrollHeight;
+            } else {
+                debugLog.appendChild(entry);
+                document.getElementById('outdoorLogSection').scrollTop = document.getElementById('outdoorLogSection').scrollHeight;
             }
         }
 
-        function logConsole(msg, isError = false) {
-            const consoleBox = document.getElementById('debugLog');
-            const entry = document.createElement('div');
-            entry.className = isError ? 'text-rose-400 font-bold' : 'text-emerald-400';
-            entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
-            consoleBox.appendChild(entry);
-            consoleBox.scrollTop = consoleBox.scrollHeight;
-        }
-
         function initMaps() {
-            // Main Map Canvas Initialization
             map = L.map('map', { zoomControl: false, attributionControl: false }).setView([39.0997, -94.5786], 14);
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
-            tracePolyline = L.polyline([], {color: '#10b981', weight: 4}).addTo(map);
+            tracePolyline = L.polyline([], { color: '#10b981', weight: 4 }).addTo(map);
             userMarker = L.circleMarker([39.0997, -94.5786], { color: '#f43f5e', fillColor: '#f43f5e', fillOpacity: 1, radius: 6 }).addTo(map);
 
-            // Diagnostics Radar Map - Hard limits forced to level 19 tiles to prevent gray tile glitches
             diagMap = L.map('diagMap', { zoomControl: false, attributionControl: false }).setView([39.0997, -94.5786], 19);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
-                maxZoom: 19,
-                maxNativeZoom: 19 
-            }).addTo(diagMap);
-            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 19 }).addTo(diagMap);
             diagUserMarker = L.circleMarker([39.0997, -94.5786], {
                 color: '#22d3ee', fillColor: '#06b6d4', fillOpacity: 0.6, radius: 10, weight: 2
             }).addTo(diagMap);
 
             logConsole("All core canvas layers mounted cleanly.");
             startLiveLocationTracking();
+            onCaptureModeChange();
         }
 
         function startLiveLocationTracking() {
@@ -201,57 +338,46 @@
                 const lat = position.coords.latitude;
                 const lon = position.coords.longitude;
                 const accuracy = position.coords.accuracy;
-                
-                const rawSpeed = position.coords.speed; 
-                const rawHeading = position.coords.heading; 
-                
+                const rawSpeed = position.coords.speed;
+                const rawHeading = position.coords.heading;
                 const speedMph = rawSpeed && rawSpeed > 0 ? (rawSpeed * 2.23694).toFixed(1) : "0.0";
-                
+
                 let headingCardinal = "N/A";
                 if (rawHeading !== null && !isNaN(rawHeading)) {
                     const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
                     headingCardinal = `${directions[Math.round(((rawHeading % 360) / 45)) % 8]} (${Math.round(rawHeading)}°)`;
                 }
 
-                // Update text readout fields inside Diagnostic View layer
                 document.getElementById('diagAccuracy').innerText = `±${accuracy.toFixed(1)}m`;
                 document.getElementById('diagSpeed').innerText = `${speedMph} mph`;
                 document.getElementById('diagHeading').innerText = headingCardinal;
                 document.getElementById('diagLat').innerText = lat.toFixed(6);
                 document.getElementById('diagLon').innerText = lon.toFixed(6);
 
-                // Update accuracy color states based on lock stability
                 const accBox = document.getElementById('diagAccuracy');
                 if (accuracy <= 3) accBox.className = "text-base font-black text-emerald-400 font-mono mt-1";
                 else if (accuracy <= 7) accBox.className = "text-base font-black text-amber-400 font-mono mt-1";
                 else accBox.className = "text-base font-black text-rose-500 font-mono mt-1";
 
                 const newLatLng = new L.LatLng(lat, lon);
-                
-                // Update live vector cursor positions
                 userMarker.setLatLng(newLatLng);
                 diagUserMarker.setLatLng(newLatLng);
 
-                // SMART CAMERA TRACKING: Prevents layout flashing. Only centers map if drift exceeds 5 meters.
                 const currentCenter = diagMap.getCenter();
-                const distanceMoved = currentCenter.distanceTo(newLatLng);
-
-                if (distanceMoved > 5) {
-                    diagMap.setView(newLatLng, 19);
-                }
+                if (currentCenter.distanceTo(newLatLng) > 5) diagMap.setView(newLatLng, 19);
 
                 if (!activeMapping && recordedPoints.length === 0) {
-                    map.setView(newLatLng, 19); 
-                    logConsole("GPS satellite lock acquired.");
+                    map.setView(newLatLng, 19);
                 }
 
-                if (activeMapping && document.getElementById('modeSelect').value === 'perimeter') {
+                if (activeMapping && currentMode === 'perimeter') {
                     recordedPoints.push([lat, lon]);
                     tracePolyline.setLatLngs(recordedPoints);
                     logConsole(`Logged point #${recordedPoints.length} | Acc: ±${accuracy.toFixed(1)}m`);
 
                     if (ws && ws.readyState === WebSocket.OPEN) {
                         ws.send(JSON.stringify({
+                            mode: 'outdoor',
                             room: document.getElementById('roomSelect').value,
                             x: lat,
                             y: lon
@@ -259,7 +385,7 @@
                     }
                 }
             }, (err) => {
-                logConsole(`FAIL: GPS query rejected (Check location toggles) Code: ${err.code}`, true);
+                logConsole(`FAIL: GPS query rejected Code: ${err.code}`, true);
             }, geoOptions);
         }
 
@@ -267,26 +393,36 @@
             const statusBadge = document.getElementById('wsStatus');
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             const socketHost = window.location.protocol === 'https:' ? window.location.host : `${serverIP}:8000`;
-            
+
             ws = new WebSocket(`${protocol}//${socketHost}/api/calibrate/sweep`);
-            
+
             ws.onopen = () => {
                 statusBadge.innerText = "WS CONNECTED";
                 statusBadge.className = "w-5/12 text-center text-[10px] font-mono font-bold px-2 py-2 rounded bg-emerald-950 text-emerald-400 border border-emerald-900/50 truncate";
                 logConsole("Socket channel pipeline active.");
             };
-            
+
             ws.onclose = () => {
                 statusBadge.innerText = "WS OFFLINE";
                 statusBadge.className = "w-5/12 text-center text-[10px] font-mono font-bold px-2 py-2 rounded bg-rose-950 text-rose-400 border border-rose-900/50 truncate";
                 logConsole("Socket connection dropped. Reconnecting...", true);
                 setTimeout(initWebSocket, 3000);
             };
+
+            ws.onmessage = (ev) => {
+                try {
+                    const data = JSON.parse(ev.data);
+                    if (data.status === 'captured') {
+                        logConsole(`Indoor snapshot: ${data.proxies_recorded} proxy RSSI rows stored.`, false, true);
+                        loadSavedTakes();
+                    }
+                } catch (_) {}
+            };
         }
 
         async function renderHARoomDropdown() {
             try {
-                const response = await fetch(`http://${serverIP}:8000/api/ha/rooms`);
+                const response = await fetch(`${apiBase}/api/ha/rooms`);
                 const rooms = await response.json();
                 const dropdown = document.getElementById('roomSelect');
                 dropdown.innerHTML = '<option value="perimeter_fence">Property Perimeter</option>';
@@ -297,34 +433,378 @@
                     dropdown.appendChild(opt);
                 });
                 logConsole(`Synced ${rooms.length} structural areas from Home Assistant.`);
-            } catch(e) {
+            } catch (e) {
                 logConsole("Failed sync link to Home Assistant registry entries.", true);
             }
         }
 
+        function startLiveProxyPoll() {
+            if (liveProxyPollTimer) return;
+            refreshLiveProxies();
+            liveProxyPollTimer = setInterval(refreshLiveProxies, 2000);
+        }
+
+        function stopLiveProxyPoll() {
+            if (liveProxyPollTimer) clearInterval(liveProxyPollTimer);
+            liveProxyPollTimer = null;
+        }
+
+        async function refreshLiveProxies() {
+            try {
+                const res = await fetch(`${apiBase}/api/proxies/live`);
+                const data = await res.json();
+                document.getElementById('liveProxyCount').innerText = `${data.count} proxies`;
+                const grid = document.getElementById('liveProxyGrid');
+                grid.innerHTML = '';
+                Object.entries(data.proxies).sort((a, b) => b[1] - a[1]).forEach(([name, rssi]) => {
+                    const cell = document.createElement('div');
+                    cell.className = 'bg-gray-900 border border-gray-700 rounded-lg p-2.5';
+                    cell.innerHTML = `<div class="text-[9px] font-bold text-gray-400 truncate">${name}</div><div class="text-sm font-black font-mono ${rssi > -70 ? 'text-emerald-400' : 'text-amber-400'}">${rssi} dBm</div>`;
+                    grid.appendChild(cell);
+                });
+            } catch (_) {}
+        }
+
+        async function createNewTake() {
+            const roomId = document.getElementById('roomSelect').value;
+            if (roomId === 'perimeter_fence') {
+                logConsole('Select an indoor HA room before creating a take.', true, true);
+                return;
+            }
+            try {
+                const res = await fetch(`${apiBase}/api/sessions`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ room_id: roomId })
+                });
+                const data = await res.json();
+                activeIndoorSession = data;
+                document.getElementById('captureIndoorBtn').disabled = false;
+                const badge = document.getElementById('activeSessionBadge');
+                badge.classList.remove('hidden');
+                badge.innerText = `Active: ${data.session_name} (${data.session_id.slice(0, 8)}…)`;
+                logConsole(`New take started: ${data.session_name}`, false, true);
+                loadSavedTakes();
+            } catch (e) {
+                logConsole('Failed to create session.', true, true);
+            }
+        }
+
+        function captureIndoorSnapshot() {
+            if (!activeIndoorSession || !ws || ws.readyState !== WebSocket.OPEN) {
+                logConsole('Need active session and WS connection.', true, true);
+                return;
+            }
+            ws.send(JSON.stringify({
+                mode: 'indoor',
+                session_id: activeIndoorSession.session_id,
+                session_name: activeIndoorSession.session_name,
+                room: document.getElementById('roomSelect').value
+            }));
+        }
+
+        async function loadSavedTakes() {
+            const roomId = document.getElementById('roomSelect').value;
+            if (roomId === 'perimeter_fence') return;
+            try {
+                const res = await fetch(`${apiBase}/api/sessions?room_id=${encodeURIComponent(roomId)}`);
+                const sessions = await res.json();
+                const list = document.getElementById('savedTakesList');
+                list.innerHTML = '';
+                if (!sessions.length) {
+                    list.innerHTML = '<p class="text-[10px] text-gray-500 font-mono">No saved takes yet.</p>';
+                    document.getElementById('mergeTakesBtn').disabled = true;
+                    return;
+                }
+                sessions.forEach(s => {
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center gap-2 bg-gray-900 border border-gray-700 rounded-lg p-2.5';
+                    row.innerHTML = `
+                        <input type="checkbox" class="take-checkbox w-5 h-5 accent-orange-500 shrink-0" data-session-id="${s.session_id}" />
+                        <input type="text" class="take-name-input flex-grow bg-gray-800 border border-gray-600 rounded-lg p-2 text-xs font-bold min-w-0" value="${escapeHtml(s.session_name)}" data-session-id="${s.session_id}" />
+                        <span class="text-[9px] font-mono text-gray-500 shrink-0">${s.sample_count}</span>
+                    `;
+                    list.appendChild(row);
+                });
+                list.querySelectorAll('.take-name-input').forEach(inp => {
+                    inp.addEventListener('change', () => renameTake(inp.dataset.sessionId, inp.value));
+                });
+                list.querySelectorAll('.take-checkbox').forEach(cb => {
+                    cb.addEventListener('change', updateMergeButtonState);
+                });
+                updateMergeButtonState();
+            } catch (e) {
+                logConsole('Could not load saved takes.', true, true);
+            }
+        }
+
+        function updateMergeButtonState() {
+            const checked = document.querySelectorAll('.take-checkbox:checked').length;
+            document.getElementById('mergeTakesBtn').disabled = checked === 0;
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+        }
+
+        async function renameTake(sessionId, name) {
+            try {
+                await fetch(`${apiBase}/api/sessions/${sessionId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session_name: name })
+                });
+                if (activeIndoorSession && activeIndoorSession.session_id === sessionId) {
+                    activeIndoorSession.session_name = name;
+                }
+                logConsole(`Renamed take → ${name}`, false, true);
+            } catch (_) {
+                logConsole('Rename failed.', true, true);
+            }
+        }
+
+        function getSelectedSessionIds() {
+            return Array.from(document.querySelectorAll('.take-checkbox:checked')).map(cb => cb.dataset.sessionId);
+        }
+
+        function buildOutlierActionsPayload() {
+            return Object.entries(outlierOverrides).map(([fid, action]) => ({
+                fingerprint_id: parseInt(fid, 10),
+                action
+            }));
+        }
+
+        async function runMerge(finalize) {
+            const roomId = document.getElementById('roomSelect').value;
+            const sessionIds = getSelectedSessionIds();
+            if (!sessionIds.length) return;
+
+            try {
+                const res = await fetch(`${apiBase}/api/calibrate/merge`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        room_id: roomId,
+                        session_ids: sessionIds,
+                        finalize,
+                        outlier_actions: buildOutlierActionsPayload(),
+                        tolerance_coeff: toleranceCoeff
+                    })
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Merge failed');
+                }
+                const data = await res.json();
+                mergePreview = data;
+
+                const panel = document.getElementById('anomalyPanel');
+                const notifBox = document.getElementById('anomalyNotifications');
+                const listBox = document.getElementById('anomalyList');
+
+                if (data.notifications && data.notifications.length) {
+                    panel.classList.remove('hidden');
+                    notifBox.innerHTML = data.notifications.map(n =>
+                        `<div class="flex items-center gap-2"><span class="text-rose-500">⚠</span> ${escapeHtml(n)}</div>`
+                    ).join('');
+                } else if (!finalize) {
+                    panel.classList.add('hidden');
+                }
+
+                listBox.innerHTML = '';
+                outlierOverrides = outlierOverrides || {};
+                (data.anomalies || []).forEach(a => {
+                    const fid = a.fingerprint_id;
+                    if (outlierOverrides[fid] === undefined) outlierOverrides[fid] = 'discard';
+
+                    const row = document.createElement('div');
+                    row.className = 'bg-gray-900 border border-rose-800 rounded-lg p-2.5 text-[10px] space-y-2';
+                    row.innerHTML = `
+                        <div class="font-bold text-white">${escapeHtml(a.proxy_name)} · ${a.rssi} dBm</div>
+                        <div class="text-gray-400">σ dev: ${a.deviation_sigma} · session ${escapeHtml(a.session_name)}</div>
+                        <label class="flex items-center gap-3 cursor-pointer">
+                            <span class="text-rose-400 font-bold">Discard</span>
+                            <input type="checkbox" class="outlier-toggle w-6 h-6 accent-emerald-500" data-fid="${fid}" ${outlierOverrides[fid] === 'keep' ? 'checked' : ''} />
+                            <span class="text-emerald-400 font-bold">Keep</span>
+                        </label>
+                    `;
+                    const toggle = row.querySelector('.outlier-toggle');
+                    toggle.addEventListener('change', () => {
+                        outlierOverrides[fid] = toggle.checked ? 'keep' : 'discard';
+                    });
+                    listBox.appendChild(row);
+                });
+
+                if (finalize) {
+                    logConsole(`Merge finalized for room. Whitelist: ${(data.whitelisted_proxies || []).join(', ')}`, false, true);
+                    panel.classList.add('hidden');
+                    outlierOverrides = {};
+                    refreshRoomConfidenceMeters();
+                } else {
+                    logConsole(`Merge preview: ${data.total_anomalies} anomalies detected.`, false, true);
+                    if (data.total_anomalies === 0) {
+                        logConsole('No outliers — tap Finalize to commit profile.', false, true);
+                        panel.classList.remove('hidden');
+                        notifBox.innerHTML = '<div class="text-emerald-400">No statistical outliers detected. Ready to finalize.</div>';
+                    }
+                }
+            } catch (e) {
+                logConsole(`Merge error: ${e.message}`, true, true);
+            }
+        }
+
+        function renderConfidenceBar(label, pct) {
+            const filled = Math.round(pct / 10);
+            const bar = '█'.repeat(filled) + '░'.repeat(10 - filled);
+            const color = pct >= 60 ? 'text-emerald-400' : pct >= 35 ? 'text-amber-400' : 'text-rose-400';
+            return `
+                <div>
+                    <div class="flex justify-between text-[10px] font-bold mb-1">
+                        <span class="text-white">${escapeHtml(label)}</span>
+                        <span class="${color} font-mono">${pct.toFixed(1)}%</span>
+                    </div>
+                    <div class="font-mono text-lg tracking-tight ${color} leading-none">[${bar}]</div>
+                </div>
+            `;
+        }
+
+        async function refreshRoomConfidenceMeters(scores) {
+            const container = document.getElementById('roomConfidenceMeters');
+            try {
+                if (!scores) {
+                    const profilesRes = await fetch(`${apiBase}/api/rooms/profiles`);
+                    const profiles = await profilesRes.json();
+                    if (!profiles.length) {
+                        container.innerHTML = '<p class="text-[10px] text-gray-500 font-mono">No merged room profiles yet. Complete an indoor merge first.</p>';
+                        return;
+                    }
+                    container.innerHTML = profiles.map(p =>
+                        renderConfidenceBar(p.room_name || p.room_id, 0)
+                    ).join('');
+                    return;
+                }
+                container.innerHTML = scores.map(s => renderConfidenceBar(s.room_name, s.confidence)).join('');
+            } catch (_) {
+                container.innerHTML = '<p class="text-[10px] text-rose-400">Failed to load confidence meters.</p>';
+            }
+        }
+
+        async function runLivePredictTest() {
+            try {
+                const proxyRes = await fetch(`${apiBase}/api/proxies/live`);
+                const proxyData = await proxyRes.json();
+                const rssi_frame = proxyData.proxies;
+                if (!Object.keys(rssi_frame).length) {
+                    logConsole('No live proxy RSSI available from MQTT.', true);
+                    return;
+                }
+
+                const body = {
+                    rssi_frame,
+                    beacon: {
+                        uuid: document.getElementById('beaconUuid').value.trim(),
+                        major: parseInt(document.getElementById('beaconMajor').value, 10),
+                        minor: parseInt(document.getElementById('beaconMinor').value, 10)
+                    },
+                    ignored_proxies: Array.from(ignoredProxies),
+                    penalized_proxies: Array.from(penalizedProxies),
+                    tolerance_coeff: toleranceCoeff
+                };
+
+                const res = await fetch(`${apiBase}/api/predict/test`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.detail || 'Predict failed');
+                }
+                const data = await res.json();
+                document.getElementById('sandboxDeviceLabel').innerText = data.device_tracker;
+                await refreshRoomConfidenceMeters(data.room_scores);
+                renderIntrusions(data.intrusions || []);
+                logConsole(`Best match: ${data.best_match.room_name || 'none'} @ ${data.best_match.confidence}%`);
+            } catch (e) {
+                logConsole(`Predict test failed: ${e.message}`, true);
+            }
+        }
+
+        function renderIntrusions(intrusions) {
+            const panel = document.getElementById('intrusionPanel');
+            const list = document.getElementById('intrusionList');
+            if (!intrusions.length) {
+                panel.classList.add('hidden');
+                return;
+            }
+            panel.classList.remove('hidden');
+            list.innerHTML = '';
+            intrusions.forEach(item => {
+                const block = document.createElement('div');
+                block.className = 'bg-gray-900 border border-rose-600 rounded-xl p-3 space-y-3';
+                block.innerHTML = `
+                    <div class="text-xs font-black text-rose-300 uppercase">Unknown Proxy Intrusion</div>
+                    <div class="text-sm font-bold">${escapeHtml(item.proxy_name)} <span class="text-gray-400 font-mono">(${item.rssi} dBm)</span></div>
+                    <div class="text-[10px] text-gray-400">Near profile: ${escapeHtml(item.room_name)}</div>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button type="button" class="intrusion-ignore bg-gray-700 hover:bg-gray-600 font-bold py-3 rounded-lg text-[10px] uppercase" data-proxy="${escapeHtml(item.proxy_name)}">Ignore</button>
+                        <button type="button" class="intrusion-penalize bg-amber-700 hover:bg-amber-600 font-bold py-3 rounded-lg text-[10px] uppercase" data-proxy="${escapeHtml(item.proxy_name)}">Penalize</button>
+                        <button type="button" class="intrusion-adopt bg-emerald-700 hover:bg-emerald-600 font-bold py-3 rounded-lg text-[10px] uppercase" data-proxy="${escapeHtml(item.proxy_name)}" data-room="${escapeHtml(item.room_id)}">Adopt</button>
+                    </div>
+                `;
+                block.querySelector('.intrusion-ignore').addEventListener('click', (e) => {
+                    ignoredProxies.add(e.target.dataset.proxy);
+                    logConsole(`Ignoring proxy ${e.target.dataset.proxy} in match math.`);
+                    block.remove();
+                    if (!list.children.length) panel.classList.add('hidden');
+                });
+                block.querySelector('.intrusion-penalize').addEventListener('click', (e) => {
+                    penalizedProxies.add(e.target.dataset.proxy);
+                    logConsole(`Penalizing proxy ${e.target.dataset.proxy} — room confidence reduced.`);
+                    runLivePredictTest();
+                });
+                block.querySelector('.intrusion-adopt').addEventListener('click', async (e) => {
+                    const proxy = e.target.dataset.proxy;
+                    const room = e.target.dataset.room;
+                    await fetch(`${apiBase}/api/rooms/whitelist/adopt`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ room_id: room, proxy_name: proxy })
+                    });
+                    ignoredProxies.delete(proxy);
+                    penalizedProxies.delete(proxy);
+                    logConsole(`Adopted ${proxy} into room whitelist permanently.`);
+                    block.remove();
+                    if (!list.children.length) panel.classList.add('hidden');
+                    refreshRoomConfidenceMeters();
+                });
+                list.appendChild(block);
+            });
+        }
+
         document.getElementById('actionBtn').addEventListener('click', () => {
+            if (currentMode === 'sweep') return;
             activeMapping = !activeMapping;
             const btn = document.getElementById('actionBtn');
             const cornerBtn = document.getElementById('lockCornerBtn');
             const overlay = document.getElementById('calibrationOverlay');
-            const mode = document.getElementById('modeSelect').value;
 
             if (activeMapping) {
                 btn.innerText = "Stop & Commit";
                 btn.classList.replace('bg-emerald-500', 'bg-rose-600');
                 btn.classList.replace('text-gray-900', 'text-white');
-                if (mode === 'perimeter') cornerBtn.disabled = false;
+                cornerBtn.disabled = false;
                 recordedPoints = [];
                 tracePolyline.setLatLngs([]);
                 overlay.classList.remove('hidden');
-                logConsole(`Data stream open for target [${mode}]. Tracking active.`);
+                logConsole('Outdoor GPS trace stream active.');
             } else {
                 btn.innerText = "Start Mapping";
                 btn.classList.replace('bg-rose-600', 'bg-emerald-500');
                 btn.classList.replace('text-white', 'text-gray-900');
                 cornerBtn.disabled = true;
                 overlay.classList.add('hidden');
-                logConsole(`Data loop successfully saved to database storage engine.`);
+                logConsole('Outdoor trace saved to database.');
             }
         });
 
@@ -332,11 +812,9 @@
             if (!activeMapping) return;
             const currentLatLng = userMarker.getLatLng();
             lockedCorners.push(currentLatLng);
-
             L.circleMarker(currentLatLng, { color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.8, radius: 8 }).addTo(map);
             logConsole(`PINNED BOUNDARY CORNER NODE #${lockedCorners.length}`);
-
-            fetch(`http://${serverIP}:8000/api/map/feature`, {
+            fetch(`${apiBase}/api/map/feature`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -351,6 +829,7 @@
             initMaps();
             initWebSocket();
             await renderHARoomDropdown();
+            refreshRoomConfidenceMeters();
         };
     </script>
 </body>
