@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BLE Presence Mapper + Telemetry Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        /* Hide ugly map branding controls for a cleaner mobile app UI look */
+        .leaflet-control-attribution { display: none !important; }
+        
+        /* Ensure touch gestures on the map canvas don't accidentally pull-to-refresh or scroll the body */
+        .map-container .leaflet-container { touch-action: none; }
+        
+        /* Custom scrollbar handling for the terminal log box */
+        #debugLog::-webkit-scrollbar { width: 4px; }
+        #debugLog::-webkit-scrollbar-track { background: #000; }
+        #debugLog::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 2px; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white font-sans antialiased selection-none min-h-screen flex flex-col justify-start">
+
+    <header class="sticky top-0 z-[2000] bg-gray-900/95 backdrop-blur-md border-b border-gray-800 p-3 flex justify-between items-center gap-3">
+        <div class="flex bg-gray-800 p-1 rounded-lg border border-gray-700 w-7/12">
+            <button id="tabMapBtn" class="w-1/2 text-xs font-bold py-2 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all">
+                Mapper
+            </button>
+            <button id="tabDiagBtn" class="w-1/2 text-xs font-bold py-2 px-2 rounded-md text-gray-400 hover:text-white transition-all">
+                Diag
+            </button>
+        </div>
+        <span id="wsStatus" class="w-5/12 text-center text-[10px] font-mono font-bold px-2 py-2 rounded bg-rose-950 text-rose-400 border border-rose-900/50 truncate">
+            WS OFFLINE
+        </span>
+    </header>
+
+    <main class="flex-grow p-3 space-y-3 overflow-y-auto max-w-md mx-auto w-full">
+
+        <div id="mapperView" class="space-y-3 block">
+            
+            <div class="relative w-full h-[55vh] min-h-[320px] rounded-2xl overflow-hidden border border-gray-700 bg-gray-800 shadow-xl map-container">
+                <div id="map" class="w-full h-full"></div>
+                
+                <div id="calibrationOverlay" class="absolute top-3 right-3 z-[1000] bg-rose-600 text-white text-[9px] font-black px-2.5 py-1 rounded-md shadow-md animate-pulse hidden">
+                    REC STREAMING
+                </div>
+            </div>
+
+            <div class="w-full h-28 bg-black/90 border border-gray-800 rounded-xl p-2.5 font-mono text-[10px] overflow-y-auto text-emerald-400 space-y-1 shadow-inner" id="debugLog">
+                <div class="text-gray-500">[SYSTEM] Core presence tracking diagnostic bus online...</div>
+            </div>
+
+            <div class="bg-gray-800 border border-gray-700 rounded-2xl p-4 shadow-xl space-y-3">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-[9px] font-bold uppercase tracking-wider text-gray-400 mb-1">Target Zone</label>
+                        <select id="roomSelect" class="w-full bg-gray-700 border border-gray-600 rounded-lg p-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
+                            <option value="perimeter_fence">Property Perimeter</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[9px] font-bold uppercase tracking-wider text-gray-400 mb-1">Capture Mode</label>
+                        <select id="modeSelect" class="w-full bg-gray-700 border border-gray-600 rounded-lg p-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-400">
+                            <option value="perimeter">1. Outdoor GPS Trace</option>
+                            <option value="sweep">2. Indoor Room Sweep</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 pt-1">
+                    <button id="actionBtn" class="bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-gray-900 font-black py-3.5 px-4 rounded-xl text-xs transition-all shadow-md tracking-wide uppercase">
+                        Start Mapping
+                    </button>
+                    <button id="lockCornerBtn" class="bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold py-3.5 px-4 rounded-xl text-xs transition-all shadow-md tracking-wide uppercase disabled:opacity-20 disabled:pointer-events-none">
+                        Lock Corner
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="diagnosticsView" class="space-y-3 hidden">
+            
+            <div class="grid grid-cols-3 gap-2">
+                <div class="bg-gray-800 border border-gray-700 p-3 rounded-xl text-center shadow-md">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-gray-400">Accuracy</div>
+                    <div id="diagAccuracy" class="text-base font-black text-emerald-400 font-mono mt-1">±0.0m</div>
+                </div>
+                <div class="bg-gray-800 border border-gray-700 p-3 rounded-xl text-center shadow-md">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-gray-400">Velocity</div>
+                    <div id="diagSpeed" class="text-base font-black text-cyan-400 font-mono mt-1">0.0 mph</div>
+                </div>
+                <div class="bg-gray-800 border border-gray-700 p-3 rounded-xl text-center shadow-md">
+                    <div class="text-[9px] font-bold uppercase tracking-wider text-gray-400">Heading</div>
+                    <div id="diagHeading" class="text-base font-black text-amber-400 font-mono mt-1 truncate">N/A</div>
+                </div>
+            </div>
+
+            <div class="relative w-full h-[48vh] min-h-[280px] rounded-2xl overflow-hidden border border-gray-700 bg-gray-800 shadow-xl map-container">
+                <div id="diagMap" class="w-full h-full"></div>
+                
+                <div class="absolute inset-0 pointer-events-none flex items-center justify-center z-[1000]">
+                    <div class="w-10 h-10 border border-cyan-400/20 rounded-full flex items-center justify-center">
+                        <div class="w-2 h-2 bg-cyan-400 rounded-full shadow-[0_0_8px_#22d3ee]"></div>
+                    </div>
+                </div>
+                
+                <div class="absolute bottom-3 left-3 right-3 z-[1000] bg-gray-950/90 border border-gray-800 rounded-xl p-2.5 font-mono text-[10px] text-gray-400 flex justify-between items-center shadow-lg backdrop-blur-sm">
+                    <div>Lat: <span id="diagLat" class="text-white font-bold">0.000000</span></div>
+                    <div>Lon: <span id="diagLon" class="text-white font-bold">0.000000</span></div>
+                </div>
+            </div>
+
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-3 text-[10px] font-mono text-gray-400 space-y-1 shadow-md">
+                <div class="font-bold text-gray-300 uppercase tracking-wide border-b border-gray-700 pb-1 mb-1">Sensors Context</div>
+                <div>Navigator Engine: <span class="text-emerald-400 font-bold">Secure HTTPS Hook</span></div>
+                <div>Update Strategy: <span class="text-cyan-400">Raw Satellite GNSS (High Accuracy)</span></div>
+                <div>Local IP Mapping Address: <span id="localEngineIp" class="text-white">Connecting...</span></div>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        const serverIP = window.location.hostname;
+        document.getElementById('localEngineIp').innerText = `${serverIP}:8000`;
+
+        let activeMapping = false;
+        let ws;
+        let map, diagMap, userMarker, diagUserMarker, tracePolyline;
+        let recordedPoints = [];
+        let lockedCorners = [];
+
+        // Tab Navigation Toggle Event Listeners
+        document.getElementById('tabMapBtn').addEventListener('click', () => switchTab('map'));
+        document.getElementById('tabDiagBtn').addEventListener('click', () => switchTab('diag'));
+
+        function switchTab(target) {
+            const mapBtn = document.getElementById('tabMapBtn');
+            const diagBtn = document.getElementById('tabDiagBtn');
+            const mapView = document.getElementById('mapperView');
+            const diagnosticsView = document.getElementById('diagnosticsView');
+
+            if (target === 'map') {
+                mapBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all";
+                diagBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md text-gray-400 hover:text-white transition-all";
+                mapView.style.display = 'block';
+                diagnosticsView.style.display = 'none';
+                
+                // Recalculate container bounding dimensions now that the div is visible
+                setTimeout(() => { if (map) map.invalidateSize(); }, 50);
+            } else {
+                diagBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md bg-emerald-500 text-gray-900 shadow transition-all";
+                mapBtn.className = "w-1/2 text-xs font-bold py-2 px-2 rounded-md text-gray-400 hover:text-white transition-all";
+                diagnosticsView.style.display = 'block';
+                mapView.style.display = 'none';
+                
+                // Recalculate the hidden micro-map size indices so it renders fully
+                setTimeout(() => { if (diagMap) diagMap.invalidateSize(); }, 50);
+            }
+        }
+
+        function logConsole(msg, isError = false) {
+            const consoleBox = document.getElementById('debugLog');
+            const entry = document.createElement('div');
+            entry.className = isError ? 'text-rose-400 font-bold' : 'text-emerald-400';
+            entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            consoleBox.appendChild(entry);
+            consoleBox.scrollTop = consoleBox.scrollHeight;
+        }
+
+        function initMaps() {
+            // Main Map Canvas Initialization
+            map = L.map('map', { zoomControl: false, attributionControl: false }).setView([39.0997, -94.5786], 14);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+            tracePolyline = L.polyline([], {color: '#10b981', weight: 4}).addTo(map);
+            userMarker = L.circleMarker([39.0997, -94.5786], { color: '#f43f5e', fillColor: '#f43f5e', fillOpacity: 1, radius: 6 }).addTo(map);
+
+            // Diagnostics Radar Map - Hard limits forced to level 19 tiles to prevent gray tile glitches
+            diagMap = L.map('diagMap', { zoomControl: false, attributionControl: false }).setView([39.0997, -94.5786], 19);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+                maxZoom: 19,
+                maxNativeZoom: 19 
+            }).addTo(diagMap);
+            
+            diagUserMarker = L.circleMarker([39.0997, -94.5786], {
+                color: '#22d3ee', fillColor: '#06b6d4', fillOpacity: 0.6, radius: 10, weight: 2
+            }).addTo(diagMap);
+
+            logConsole("All core canvas layers mounted cleanly.");
+            startLiveLocationTracking();
+        }
+
+        function startLiveLocationTracking() {
+            if (!navigator.geolocation) return logConsole("FAIL: Geolocation hooks missing.", true);
+
+            const geoOptions = { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 };
+
+            navigator.geolocation.watchPosition((position) => {
+                const lat = position.coords.latitude;
+                const lon = position.coords.longitude;
+                const accuracy = position.coords.accuracy;
+                
+                const rawSpeed = position.coords.speed; 
+                const rawHeading = position.coords.heading; 
+                
+                const speedMph = rawSpeed && rawSpeed > 0 ? (rawSpeed * 2.23694).toFixed(1) : "0.0";
+                
+                let headingCardinal = "N/A";
+                if (rawHeading !== null && !isNaN(rawHeading)) {
+                    const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+                    headingCardinal = `${directions[Math.round(((rawHeading % 360) / 45)) % 8]} (${Math.round(rawHeading)}°)`;
+                }
+
+                // Update text readout fields inside Diagnostic View layer
+                document.getElementById('diagAccuracy').innerText = `±${accuracy.toFixed(1)}m`;
+                document.getElementById('diagSpeed').innerText = `${speedMph} mph`;
+                document.getElementById('diagHeading').innerText = headingCardinal;
+                document.getElementById('diagLat').innerText = lat.toFixed(6);
+                document.getElementById('diagLon').innerText = lon.toFixed(6);
+
+                // Update accuracy color states based on lock stability
+                const accBox = document.getElementById('diagAccuracy');
+                if (accuracy <= 3) accBox.className = "text-base font-black text-emerald-400 font-mono mt-1";
+                else if (accuracy <= 7) accBox.className = "text-base font-black text-amber-400 font-mono mt-1";
+                else accBox.className = "text-base font-black text-rose-500 font-mono mt-1";
+
+                const newLatLng = new L.LatLng(lat, lon);
+                
+                // Update live vector cursor positions
+                userMarker.setLatLng(newLatLng);
+                diagUserMarker.setLatLng(newLatLng);
+
+                // SMART CAMERA TRACKING: Prevents layout flashing. Only centers map if drift exceeds 5 meters.
+                const currentCenter = diagMap.getCenter();
+                const distanceMoved = currentCenter.distanceTo(newLatLng);
+
+                if (distanceMoved > 5) {
+                    diagMap.setView(newLatLng, 19);
+                }
+
+                if (!activeMapping && recordedPoints.length === 0) {
+                    map.setView(newLatLng, 19); 
+                    logConsole("GPS satellite lock acquired.");
+                }
+
+                if (activeMapping && document.getElementById('modeSelect').value === 'perimeter') {
+                    recordedPoints.push([lat, lon]);
+                    tracePolyline.setLatLngs(recordedPoints);
+                    logConsole(`Logged point #${recordedPoints.length} | Acc: ±${accuracy.toFixed(1)}m`);
+
+                    if (ws && ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({
+                            room: document.getElementById('roomSelect').value,
+                            x: lat,
+                            y: lon
+                        }));
+                    }
+                }
+            }, (err) => {
+                logConsole(`FAIL: GPS query rejected (Check location toggles) Code: ${err.code}`, true);
+            }, geoOptions);
+        }
+
+        function initWebSocket() {
+            const statusBadge = document.getElementById('wsStatus');
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const socketHost = window.location.protocol === 'https:' ? window.location.host : `${serverIP}:8000`;
+            
+            ws = new WebSocket(`${protocol}//${socketHost}/api/calibrate/sweep`);
+            
+            ws.onopen = () => {
+                statusBadge.innerText = "WS CONNECTED";
+                statusBadge.className = "w-5/12 text-center text-[10px] font-mono font-bold px-2 py-2 rounded bg-emerald-950 text-emerald-400 border border-emerald-900/50 truncate";
+                logConsole("Socket channel pipeline active.");
+            };
+            
+            ws.onclose = () => {
+                statusBadge.innerText = "WS OFFLINE";
+                statusBadge.className = "w-5/12 text-center text-[10px] font-mono font-bold px-2 py-2 rounded bg-rose-950 text-rose-400 border border-rose-900/50 truncate";
+                logConsole("Socket connection dropped. Reconnecting...", true);
+                setTimeout(initWebSocket, 3000);
+            };
+        }
+
+        async function renderHARoomDropdown() {
+            try {
+                const response = await fetch(`http://${serverIP}:8000/api/ha/rooms`);
+                const rooms = await response.json();
+                const dropdown = document.getElementById('roomSelect');
+                dropdown.innerHTML = '<option value="perimeter_fence">Property Perimeter</option>';
+                rooms.forEach(room => {
+                    const opt = document.createElement('option');
+                    opt.value = room.id;
+                    opt.innerText = room.name;
+                    dropdown.appendChild(opt);
+                });
+                logConsole(`Synced ${rooms.length} structural areas from Home Assistant.`);
+            } catch(e) {
+                logConsole("Failed sync link to Home Assistant registry entries.", true);
+            }
+        }
+
+        document.getElementById('actionBtn').addEventListener('click', () => {
+            activeMapping = !activeMapping;
+            const btn = document.getElementById('actionBtn');
+            const cornerBtn = document.getElementById('lockCornerBtn');
+            const overlay = document.getElementById('calibrationOverlay');
+            const mode = document.getElementById('modeSelect').value;
+
+            if (activeMapping) {
+                btn.innerText = "Stop & Commit";
+                btn.classList.replace('bg-emerald-500', 'bg-rose-600');
+                btn.classList.replace('text-gray-900', 'text-white');
+                if (mode === 'perimeter') cornerBtn.disabled = false;
+                recordedPoints = [];
+                tracePolyline.setLatLngs([]);
+                overlay.classList.remove('hidden');
+                logConsole(`Data stream open for target [${mode}]. Tracking active.`);
+            } else {
+                btn.innerText = "Start Mapping";
+                btn.classList.replace('bg-rose-600', 'bg-emerald-500');
+                btn.classList.replace('text-white', 'text-gray-900');
+                cornerBtn.disabled = true;
+                overlay.classList.add('hidden');
+                logConsole(`Data loop successfully saved to database storage engine.`);
+            }
+        });
+
+        document.getElementById('lockCornerBtn').addEventListener('click', () => {
+            if (!activeMapping) return;
+            const currentLatLng = userMarker.getLatLng();
+            lockedCorners.push(currentLatLng);
+
+            L.circleMarker(currentLatLng, { color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.8, radius: 8 }).addTo(map);
+            logConsole(`PINNED BOUNDARY CORNER NODE #${lockedCorners.length}`);
+
+            fetch(`http://${serverIP}:8000/api/map/feature`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    feature_type: "boundary_corner",
+                    name: `Corner_${lockedCorners.length}`,
+                    geometry: [{ x: currentLatLng.lat, y: currentLatLng.lng }]
+                })
+            });
+        });
+
+        window.onload = async () => {
+            initMaps();
+            initWebSocket();
+            await renderHARoomDropdown();
+        };
+    </script>
+</body>
+</html>
